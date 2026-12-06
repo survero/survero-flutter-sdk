@@ -21,14 +21,14 @@ class SurveyStyle {
   final double borderRadius;
 
   const SurveyStyle({
-    this.primaryColor = '#E30B5C',
+    this.primaryColor = '#08795A',
     this.fontFamily = 'Inter',
     this.borderRadius = 8,
   });
 
   factory SurveyStyle.fromJson(Map<String, dynamic> json) {
     return SurveyStyle(
-      primaryColor: json['primaryColor'] as String? ?? '#E30B5C',
+      primaryColor: json['primaryColor'] as String? ?? '#08795A',
       fontFamily: json['fontFamily'] as String? ?? 'Inter',
       borderRadius: (json['borderRadius'] as num?)?.toDouble() ?? 8,
     );

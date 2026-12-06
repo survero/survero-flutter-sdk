@@ -42,7 +42,7 @@ void main() {
 
       expect(config.settings.maxStars, 5);
       expect(config.settings.showComment, true);
-      expect(config.style.primaryColor, '#E30B5C');
+      expect(config.style.primaryColor, '#08795A');
     });
   });
 
