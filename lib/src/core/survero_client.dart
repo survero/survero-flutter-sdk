@@ -253,6 +253,17 @@ class SurveroClient {
     }
   }
 
+  /// Project SDK configuration (which automatic events are on). null with no network / on error.
+  Future<Map<String, dynamic>?> getSdkConfig() async {
+    try {
+      final response = await _httpClient.get(Uri.parse('$baseUrl/sdk/config'), headers: _headers);
+      if (response.statusCode != 200) return null;
+      return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The server gate. Returns the JSON (`survey`, `reason`), or null with no network / on error.
   Future<Map<String, dynamic>?> eligible(Map<String, String> query) async {
     try {

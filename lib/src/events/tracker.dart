@@ -9,6 +9,7 @@ import '../core/survero_client.dart';
 import 'event_queue.dart';
 import 'identity_store.dart';
 import 'props.dart';
+import 'sdk_settings.dart';
 import 'session_tracker.dart';
 import 'survero_event.dart';
 
@@ -24,8 +25,14 @@ class Tracker {
   final IdentityStore identity;
   final SessionTracker session;
   final EventQueue queue;
-  final EventContext context;
+  final SdkSettings settings;
+
+  /// Changes with [setLocale]; surveys read it on every evaluation.
+  EventContext context;
   final DateTime Function() _now;
+
+  /// `init(autocapture: …)`: the app's code wins over the project configuration.
+  final Map<String, bool> codeAutocapture;
 
   /// false in debug builds unless `enableInDebug`: events go to the log and sinks but are not sent.
   final bool sendEnabled;
@@ -40,15 +47,24 @@ class Tracker {
     required this.session,
     required this.queue,
     required this.context,
+    SdkSettings? settings,
+    this.codeAutocapture = const {},
     this.sendEnabled = true,
     this.flushAt = 20,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  })  : settings = settings ?? SdkSettings(),
+        _now = now ?? DateTime.now;
+
+  /// Is this automatic event on? Code (`init`) first, then the project (dashboard), on by default.
+  bool autoEnabled(String name) => codeAutocapture[name] ?? settings.serverAutocapture[name] ?? true;
+
+  bool get optedOut => settings.optedOut;
 
   /// Loads identity and session, emits `$install` on first open and opens a session.
   Future<void> start({Duration? flushInterval = const Duration(seconds: 15)}) async {
     await identity.load();
     await session.load();
+    await settings.load();
     if (identity.isNewInstall) await _record(r'$install', const {});
     await _touchSession(_now());
     if (flushInterval != null) {
@@ -90,6 +106,44 @@ class Tracker {
       await _record(r'$screen', {...sanitizeProps(props), 'name': name});
     } catch (e) {
       debugPrint('Survero: screen failed: $e');
+    }
+  }
+
+  /// The app's language (when it is not the system one). null = back to the system language.
+  Future<void> setLocale(String? locale, {required String? systemLocale}) async {
+    try {
+      final value = locale?.trim().replaceAll('_', '-');
+      final clean = value == null || value.isEmpty ? null : (value.length > 35 ? value.substring(0, 35) : value);
+      await settings.setLocale(clean);
+      context = context.withLocale(clean, systemLocale: systemLocale);
+    } catch (e) {
+      debugPrint('Survero: setLocale failed: $e');
+    }
+  }
+
+  /// Opt-out: nothing more is recorded or sent from this device until [optIn]. What was pending is discarded.
+  Future<void> optOut() async {
+    try {
+      await settings.setOptedOut(true);
+      await queue.clear();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(pendingKey);
+    } catch (e) {
+      debugPrint('Survero: optOut failed: $e');
+    }
+  }
+
+  Future<void> optIn() => settings.setOptedOut(false);
+
+  /// A system event recorded once per install for [key] (experiment exposure, internal device…).
+  Future<void> trackOnce(String key, String name, Map<String, Object?> props) async {
+    try {
+      if (optedOut) return;
+      if (!await settings.once(key)) return;
+      await trackSystem(name, props);
+      unawaited(flush());
+    } catch (e) {
+      debugPrint('Survero: track failed: $e');
     }
   }
 
@@ -149,7 +203,7 @@ class Tracker {
   }
 
   Future<void> _flush() async {
-    if (!sendEnabled) return;
+    if (!sendEnabled || optedOut) return;
     try {
       await _flushPendingOps();
       while (true) {
@@ -198,14 +252,18 @@ class Tracker {
   }
 
   Future<void> _record(String name, Map<String, Object?> props, {String? sessionId, DateTime? at}) async {
+    if (optedOut) return;
+    if (autoEvents.contains(name) && !autoEnabled(name)) return;
+    final when = at ?? _now();
     final event = SurveroEvent(
       eventId: const Uuid().v4(),
       name: name,
       props: props,
-      clientTs: at ?? _now(),
+      clientTs: when,
       deviceId: identity.deviceId,
       userId: identity.userId,
       sessionId: sessionId ?? session.sessionId,
+      tzOffsetMin: when.isUtc ? _now().timeZoneOffset.inMinutes : when.timeZoneOffset.inMinutes,
     );
     for (final sink in List.of(_sinks)) {
       try {
@@ -226,6 +284,7 @@ class Tracker {
   Future<void> sendOrKeep(Map<String, Object?> op) => _sendOrKeep(op);
 
   Future<void> _sendOrKeep(Map<String, Object?> op) async {
+    if (optedOut) return;
     if (!sendEnabled) {
       debugPrint('Survero (debug, not sent): ${op['op']}');
       return;

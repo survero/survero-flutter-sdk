@@ -8,6 +8,7 @@ import '../utils/device_info_collector.dart';
 import 'survero_client.dart';
 import '../events/event_queue.dart';
 import '../events/identity_store.dart';
+import '../events/sdk_settings.dart';
 import '../events/session_tracker.dart';
 import '../events/survero_event.dart';
 import '../events/tracker.dart';
@@ -22,7 +23,9 @@ import '../surveys/survero_surveys.dart';
 /// Survero.track('story_completed', {'story': 'abc', 'duration': 42});
 /// Survero.identify('user-123');            // on login
 /// Survero.setTraits({'plan': 'premium'});
-/// Survero.show(context: context, surveyId: '…');
+/// Survero.setLocale('es');                 // the app's language, if it is not the system one
+/// Survero.exposure('paywall_why', 'why_screen'); // experiment arm the app assigned
+/// Survero.surveys.show('sean-ellis');
 /// ```
 ///
 /// None of this throws into the app: an event or a survey never breaks the screen that triggered it.
@@ -31,7 +34,7 @@ class Survero {
   static Tracker? _tracker;
   static _LifecycleObserver? _observer;
   static String? _appVersion;
-  static const String sdkVersion = '0.4.2';
+  static const String sdkVersion = '0.5.0';
 
   /// Surveys v2: `Survero.surveys.show('sean-ellis')`, automatic triggering by event, theme and custom renderer.
   static final SurveroSurveys surveys = SurveroSurveys.internal();
@@ -45,11 +48,19 @@ class Survero {
   /// - [userId]: if the app already knows the user (same as calling [identify]).
   /// - [enableInDebug]: in debug builds events are NOT sent (only log and sinks) unless this is true;
   ///   so QA reinstalls do not inflate the data. Surveys always work.
+  /// - [locale]: the app's language if it differs from the system one (same as [setLocale]).
+  /// - [autocapture]: turn automatic events on or off (`{r'$screen': false}`). Keys: `$install`, `$session_started`,
+  ///   `$session_ended`, `$screen`. This wins over the project setting in the dashboard. Without `$install` and
+  ///   `$session_started` the default retention cannot be measured.
+  /// - [excludeEmulators]: emulators and simulators are marked as test devices and left out of the metrics.
   static Future<void> init({
     required String apiKey,
     String? baseUrl,
     String? appVersion,
     String? userId,
+    String? locale,
+    Map<String, bool> autocapture = const {},
+    bool excludeEmulators = true,
     bool enableInDebug = false,
     Duration flushInterval = const Duration(seconds: 15),
   }) async {
@@ -79,10 +90,21 @@ class Survero {
           locale: device.locale,
           country: EventContext.countryFromLocale(device.locale),
         ),
+        codeAutocapture: autocapture,
         sendEnabled: !kDebugMode || enableInDebug,
       );
       _tracker = tracker;
       await tracker.start(flushInterval: flushInterval);
+      // Idioma: el de init, o el último que puso la app con setLocale.
+      final appLocale = locale ?? tracker.settings.locale;
+      if (appLocale != null) await tracker.setLocale(appLocale, systemLocale: device.locale);
+      if (excludeEmulators && !device.isPhysicalDevice) {
+        unawaited(tracker.trackOnce('internal', r'$internal_device', {'reason': 'test', 'detected': 'emulator'}));
+      }
+      // Configuración del proyecto (eventos automáticos): vale desde el próximo arranque si llega tarde.
+      unawaited(client.getSdkConfig().then((config) async {
+        if (config != null) await tracker.settings.saveServerConfig(config);
+      }));
       surveys.bind(tracker: tracker, client: client, context: tracker.context);
       if (userId != null) await tracker.identify(userId);
       _observer = _LifecycleObserver(tracker);
@@ -106,6 +128,50 @@ class Survero {
   /// Links this device to an app user. It does not rewrite history: Survero resolves identity
   /// at read time, so what happened before login is attributed to the user.
   static Future<void> identify(String userId) async => _tracker?.identify(userId);
+
+  /// The app's language when it is not the system one (an in-app language picker). Events and surveys use it from
+  /// now on and it is remembered across launches. `null` goes back to the system language.
+  static Future<void> setLocale(String? locale) async =>
+      _tracker?.setLocale(locale, systemLocale: DeviceInfoCollector.systemLocale());
+
+  /// The language Survero is using now (the app's, or the system one).
+  static String? get locale => _tracker?.context.locale;
+
+  /// The user said no to analytics: nothing more is recorded or sent from this device and surveys are not shown,
+  /// until [optIn]. Remembered across launches. To delete what was already sent, use
+  /// `DELETE /v1/people/{user_id}` from your server.
+  static Future<void> optOut() async => _tracker?.optOut();
+
+  static Future<void> optIn() async => _tracker?.optIn();
+
+  static bool get isOptedOut => _tracker?.optedOut ?? false;
+
+  /// The user saw [arm] of [experiment] (the app assigns arms; Survero reads them). Sent once per install and arm:
+  /// call it every time the experiment is shown, it does not duplicate. Read with `group_by: experiment.<name>`.
+  static Future<void> exposure(String experiment, String arm) async {
+    final ok = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
+    if (!ok.hasMatch(experiment) || arm.isEmpty || arm.length > 64) {
+      debugPrint('Survero: ignored exposure: experiment must be lowercase (a-z, 0-9, _ or -), arm 1–64 chars');
+      return;
+    }
+    await _tracker?.trackOnce('exposure:$experiment:$arm', r'$experiment_exposure', {'experiment': experiment, 'arm': arm});
+  }
+
+  /// This device is the team's, QA's or a store robot's: it leaves every metric (also past data).
+  /// [reason]: `internal`, `test` or `bot`.
+  static Future<void> markInternal({String reason = 'internal'}) async {
+    const reasons = {'internal', 'test', 'bot'};
+    await _tracker?.trackOnce('internal', r'$internal_device', {'reason': reasons.contains(reason) ? reason : 'internal'});
+  }
+
+  /// Android: the Play Store install referrer (the links' `utm_source`, `utm_medium` and `referral_code`). The first
+  /// one stays as the person's install source (traits `install_source`, `install_medium`, `install_code`).
+  /// Read it with a plugin such as `play_install_referrer` and pass the raw string.
+  static Future<void> setInstallReferrer(String referrer) async {
+    final props = parseInstallReferrer(referrer);
+    if (props.isEmpty) return;
+    await _tracker?.trackOnce('install_referrer', r'$install_referrer', props);
+  }
 
   /// Logout: subsequent events are anonymous again.
   static Future<void> reset() async => _tracker?.reset();

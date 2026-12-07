@@ -28,7 +28,6 @@ class SurveroSurveys {
 
   Tracker? _tracker;
   SurveroClient? _client;
-  EventContext? _context;
   LocalCaps _caps = LocalCaps();
   Set<String> _triggers = {};
   bool _busy = false;
@@ -52,7 +51,6 @@ class SurveroSurveys {
     if (_sink != null) _tracker?.removeSink(_sink!);
     _tracker = tracker;
     _client = client;
-    _context = context;
     _caps = caps ?? LocalCaps();
     _sink = (event) {
       if (event.name.startsWith(r'$') || !_triggers.contains(event.name)) return;
@@ -104,6 +102,7 @@ class SurveroSurveys {
 
     try {
       if (!_enabled) return await _skip(gate, 'disabled');
+      if (tracker.optedOut) return await _skip(gate, 'opted_out');
       // Sin dónde pintar no tiene sentido preguntar al servidor (p. ej. disparo automático sin attach()).
       final buildContext = context ?? _navigatorKey?.currentContext;
       if (buildContext == null) return await _skip(gate, 'no_context');
@@ -115,7 +114,7 @@ class SurveroSurveys {
       ownsBusy = true;
       // Las reglas cuentan eventos en el servidor: el evento disparador (y lo encolado) tiene que haber llegado.
       await tracker.flush();
-      final ctx = _context!;
+      final ctx = tracker.context;
       final result = await client.eligible({
         'device_id': tracker.identity.deviceId,
         'user_id': ?tracker.identity.userId,
@@ -196,7 +195,7 @@ class SurveroSurveys {
           'has_text': answer.freeText?.isNotEmpty == true,
           'trigger': ?trigger,
         });
-        final ctx = _context!;
+        final ctx = tracker.context;
         unawaited(tracker.sendOrKeep({
           'op': 'survey_response',
           'survey_id': survey.id,

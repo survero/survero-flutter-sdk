@@ -12,7 +12,7 @@ Everything is queued on disk when offline and retried. Nothing throws into your 
 
 ```yaml
 dependencies:
-  survero: ^0.4.2
+  survero: ^0.5.0
 ```
 
 Or let your agent do it: `npx survero init` in the app folder adds the package, writes `Survero.init` in
@@ -33,6 +33,9 @@ prints a warning.
 | `apiKey` | — | Project **public** key (`pk_…`). |
 | `appVersion` | — | Your app version (e.g. from `package_info_plus`): slice results by release. |
 | `userId` | — | Same as calling `identify` right after init. |
+| `locale` | system | The app's language if it is not the system one (same as `setLocale`). |
+| `autocapture` | all on | Turn automatic events off: `{r'$screen': false}`. Wins over the project setting in the dashboard. |
+| `excludeEmulators` | `true` | Emulators and simulators are marked as test devices and left out of the metrics. |
 | `enableInDebug` | `false` | Debug builds send nothing unless `true`. To test without committing it: `enableInDebug: const bool.fromEnvironment('SURVERO_DEBUG')` and `flutter run --dart-define=SURVERO_DEBUG=true`. |
 | `flushInterval` | 15 s | Events are batched; `await Survero.flush()` sends them now (useful in tests). |
 | `baseUrl` | Survero cloud | Self-hosting or a staging API (`…/api/v1`). |
@@ -62,7 +65,52 @@ Survero.reset();
 // Forward every event to another tool (e.g. Firebase Analytics):
 Survero.addSink((event) => FirebaseAnalytics.instance.logEvent(name: event.name));
 
+// The app has its own language picker: events and surveys follow it (remembered across launches).
+Survero.setLocale('es'); // null = back to the system language
+
+// Experiments: your app assigns the arm, Survero reads it. Safe to call every time (sent once per arm).
+// Read any metric by arm with group_by "experiment.paywall_why".
+Survero.exposure('paywall_why', 'why_screen');
+
+// The team's phones, QA devices and store robots: out of every metric.
+Survero.markInternal(); // or markInternal(reason: 'test' | 'bot')
+
+// Privacy: the user declines analytics. Nothing more is recorded or sent; surveys are not shown.
+Survero.optOut();
+Survero.optIn();
 ```
+
+### Automatic events
+
+| Event | When | Turn off |
+|---|---|---|
+| `$install` | First open after install | `autocapture: {r'$install': false}` or the dashboard. Retention starts here. |
+| `$session_started` | App opened after 30 min away | Same. Default retention activity. |
+| `$session_ended` | Sent with the next session, with `duration_s` | Same. |
+| `$screen` | Each `Survero.screen(name)` call | Same. |
+| `$survey_gate_evaluated`, `$survey_shown`, `$survey_answered`, `$survey_dismissed` | Surveys | Always on (survey reading needs them). |
+| `$experiment_exposure` | `Survero.exposure` | — |
+| `$internal_device` | `Survero.markInternal`, or an emulator with `excludeEmulators` | — |
+| `$install_referrer` | `Survero.setInstallReferrer` | — |
+
+The project setting (dashboard → Settings → Automatic events) is read at app start and applies from the next launch.
+Code in `init(autocapture:)` always wins.
+
+### Install source (Android)
+
+Survero invite links send the Play Store referrer (`utm_source`, `utm_medium`, `referral_code`). Read it with a plugin
+such as [`play_install_referrer`](https://pub.dev/packages/play_install_referrer) and pass it on; the first one stays
+as the person's `install_source`, `install_medium` and `install_code` traits:
+
+```dart
+final details = await PlayInstallReferrer.installReferrer;
+await Survero.setInstallReferrer(details.installReferrer ?? '');
+```
+
+### Local day
+
+Every event carries the phone's UTC offset, so retention can be read by the user's own calendar day
+(`day_basis: "local"`) instead of UTC.
 
 ## Surveys
 

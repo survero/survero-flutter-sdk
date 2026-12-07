@@ -1,3 +1,19 @@
+## 0.5.0
+
+* `Survero.setLocale(locale)` and `init(locale:)`: the app's own language for events and surveys, remembered across
+  launches; `null` goes back to the system language.
+* Privacy: `Survero.optOut()` / `optIn()` / `isOptedOut`. Opted out, nothing is recorded or sent and surveys are
+  not shown; pending data is discarded.
+* Automatic events can be turned off one by one: `init(autocapture: {r'$screen': false})` or from the dashboard
+  (read at start, applies from the next launch). See the README table.
+* Experiments: `Survero.exposure(experiment, arm)` sends `$experiment_exposure` once per arm; read any metric by
+  arm on the server with `group_by: experiment.<name>`.
+* `Survero.markInternal()`: team, QA and robot devices leave every metric. Emulators and simulators are marked as
+  test devices automatically (`excludeEmulators`, on by default).
+* `Survero.setInstallReferrer(referrer)`: the Play Store referrer from Survero invite links becomes the install
+  source.
+* Every event carries `tz_offset_min` (the phone's UTC offset) for retention by the user's local day.
+
 ## 0.4.2
 
 * First release on pub.dev.

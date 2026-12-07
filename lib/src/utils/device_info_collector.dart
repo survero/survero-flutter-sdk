@@ -8,10 +8,14 @@ class DeviceMetadata {
   /// BCP 47 tag of the system language (`es-CO`).
   final String locale;
 
+  /// false on emulators and simulators.
+  final bool isPhysicalDevice;
+
   const DeviceMetadata({
     required this.deviceOs,
     required this.deviceModel,
     required this.locale,
+    this.isPhysicalDevice = true,
   });
 }
 
@@ -44,10 +48,16 @@ class DeviceInfoCollector {
             deviceOs: 'android ${info.version.release}',
             deviceModel: '${info.manufacturer} ${info.model}',
             locale: locale,
+            isPhysicalDevice: info.isPhysicalDevice,
           );
         case TargetPlatform.iOS:
           final info = await _plugin.iosInfo;
-          return DeviceMetadata(deviceOs: 'ios ${info.systemVersion}', deviceModel: info.utsname.machine, locale: locale);
+          return DeviceMetadata(
+            deviceOs: 'ios ${info.systemVersion}',
+            deviceModel: info.utsname.machine,
+            locale: locale,
+            isPhysicalDevice: info.isPhysicalDevice,
+          );
         default:
           break;
       }
