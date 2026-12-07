@@ -107,6 +107,19 @@ final details = await PlayInstallReferrer.installReferrer;
 await Survero.setInstallReferrer(details.installReferrer ?? '');
 ```
 
+#### From your website to the app
+
+If the visitor came from your site, build the store link with the web SDK (`Survero.storeUrl(...)`): on Android the
+browser's anonymous id arrives inside the referrer above and the web visits and this install become one person
+(web → app funnels). On iOS there is no install referrer; when the id reaches the app another way (a link, your
+backend), pass it yourself:
+
+```dart
+await Survero.linkWebVisitor(webId);
+```
+
+In those funnels use an app-only step: `$install` also exists on the web (first visit).
+
 ### Local day
 
 Every event carries the phone's UTC offset, so retention can be read by the user's own calendar day

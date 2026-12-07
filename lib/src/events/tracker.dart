@@ -304,6 +304,9 @@ class Tracker {
     if (op['op'] == 'identify') {
       return client.identify(deviceId: op['device_id'] as String, userId: op['user_id'] as String);
     }
+    if (op['op'] == 'alias') {
+      return client.alias(deviceId: op['device_id'] as String, aliasDeviceId: op['alias_device_id'] as String);
+    }
     return client.setTraits(
       deviceId: op['device_id'] as String,
       userId: op['user_id'] as String?,

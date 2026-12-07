@@ -165,12 +165,29 @@ class Survero {
   }
 
   /// Android: the Play Store install referrer (the links' `utm_source`, `utm_medium` and `referral_code`). The first
-  /// one stays as the person's install source (traits `install_source`, `install_medium`, `install_code`).
+  /// one stays as the person's install source (traits `install_source`, `install_medium`, `install_code`). If it
+  /// carries `survero_web_id` (a store link built with the web SDK's `Survero.storeUrl`), the web visitor and this
+  /// install become one person.
   /// Read it with a plugin such as `play_install_referrer` and pass the raw string.
   static Future<void> setInstallReferrer(String referrer) async {
     final props = parseInstallReferrer(referrer);
     if (props.isEmpty) return;
     await _tracker?.trackOnce('install_referrer', r'$install_referrer', props);
+  }
+
+  /// The person came from your website: [webId] is the browser's anonymous id (`Survero.anonymousId()` /
+  /// `Survero.storeUrl` in the web SDK). From now on the web visits and this install read as one person, so a funnel
+  /// landing → quiz → install → trial works. On Android it arrives on its own in the install referrer
+  /// ([setInstallReferrer]); on iOS pass it yourself when it reaches the app (a link, your backend…).
+  static Future<void> linkWebVisitor(String webId) async {
+    final id = webId.trim().toLowerCase();
+    if (!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(id)) {
+      debugPrint('Survero: linkWebVisitor needs the web SDK anonymous id (a UUID); ignored "$webId"');
+      return;
+    }
+    final t = _tracker;
+    if (t == null) return;
+    await t.sendOrKeep({'op': 'alias', 'device_id': t.identity.deviceId, 'alias_device_id': id});
   }
 
   /// Logout: subsequent events are anonymous again.

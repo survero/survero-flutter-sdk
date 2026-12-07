@@ -122,5 +122,7 @@ void main() {
     });
     expect(parseInstallReferrer('utm_source=google-play&utm_medium=organic'), {'utm_source': 'google-play', 'utm_medium': 'organic'});
     expect(parseInstallReferrer(''), isEmpty);
+    expect(parseInstallReferrer('utm_source=landing&survero_web_id=0b9c7c2e-5d1a-4f7e-9a51-2a9f0f6b8c11'),
+        {'utm_source': 'landing', 'survero_web_id': '0b9c7c2e-5d1a-4f7e-9a51-2a9f0f6b8c11'});
   });
 }

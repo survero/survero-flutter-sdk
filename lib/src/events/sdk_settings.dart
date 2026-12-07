@@ -83,7 +83,8 @@ class SdkSettings {
 
 /// Play Store referrer (`utm_source=whatsapp&utm_medium=invite&referral_code=ANA42`) → the props Survero reads.
 Map<String, String> parseInstallReferrer(String raw) {
-  const keys = {'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'referral_code'};
+  // survero_web_id: el id anónimo del navegador (Survero.storeUrl en el SDK web): une el embudo web con la app.
+  const keys = {'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'referral_code', 'survero_web_id'};
   try {
     final params = Uri.splitQueryString(raw.startsWith('?') ? raw.substring(1) : raw);
     return {

@@ -1,5 +1,7 @@
 ## 0.5.0
 
+* Web → app: `setInstallReferrer` passes `survero_web_id` (Play links built with the web SDK's `storeUrl`), and
+  `Survero.linkWebVisitor(webId)` joins a web visitor on iOS. The server merges the browser into this install.
 * `Survero.setLocale(locale)` and `init(locale:)`: the app's own language for events and surveys, remembered across
   launches; `null` goes back to the system language.
 * Privacy: `Survero.optOut()` / `optIn()` / `isOptedOut`. Opted out, nothing is recorded or sent and surveys are

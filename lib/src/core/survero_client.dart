@@ -205,6 +205,10 @@ class SurveroClient {
   Future<SendOutcome> identify({required String deviceId, required String userId}) =>
       _post('/sdk/identify', {'device_id': deviceId, 'user_id': userId});
 
+  /// The browser [aliasDeviceId] is the same person as this install ([deviceId]).
+  Future<SendOutcome> alias({required String deviceId, required String aliasDeviceId}) =>
+      _post('/sdk/alias', {'device_id': deviceId, 'alias_device_id': aliasDeviceId});
+
   Future<SendOutcome> setTraits({required String deviceId, String? userId, required Map<String, Object?> traits}) =>
       _post('/sdk/traits', {'device_id': deviceId, 'user_id': ?userId, 'traits': traits});
 
