@@ -31,7 +31,7 @@ class Survero {
   static Tracker? _tracker;
   static _LifecycleObserver? _observer;
   static String? _appVersion;
-  static const String sdkVersion = '0.4.1';
+  static const String sdkVersion = '0.4.2';
 
   /// Surveys v2: `Survero.surveys.show('sean-ellis')`, automatic triggering by event, theme and custom renderer.
   static final SurveroSurveys surveys = SurveroSurveys.internal();

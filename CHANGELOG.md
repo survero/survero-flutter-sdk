@@ -1,3 +1,9 @@
+## 0.4.2
+
+* First release on pub.dev.
+* Surveys default to the Survero brand color (#08795A) when the dashboard sets none.
+* Package metadata: description, repository and topics.
+
 ## 0.4.1
 
 * Fix: a second `show`/trigger while a survey sheet is open (reason `busy`) no longer releases the gate held by the

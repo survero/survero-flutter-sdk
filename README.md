@@ -12,7 +12,7 @@ Everything is queued on disk when offline and retried. Nothing throws into your 
 
 ```yaml
 dependencies:
-  survero: ^0.4.1
+  survero: ^0.4.2
 ```
 
 Or let your agent do it: `npx survero init` in the app folder adds the package, writes `Survero.init` in
