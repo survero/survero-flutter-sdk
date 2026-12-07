@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:survero/survero.dart';
 
+import 'funnel_qa_page.dart';
+
 final navigatorKey = GlobalKey<NavigatorState>();
 
 /// Valores de ejemplo: cámbialos por los de tu proyecto (Dashboard → Settings → API Keys, y Surveys).
@@ -10,12 +12,15 @@ const apiUrl = String.fromEnvironment('SURVERO_API', defaultValue: 'http://local
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  await initSurvero();
+  runApp(const MyApp());
+}
+
+Future<void> initSurvero() async {
   // Clave PÚBLICA del proyecto (pk_). Nunca una secreta (sk_) en una app.
   await Survero.init(apiKey: publicKey, baseUrl: apiUrl, appVersion: '2.4.1', enableInDebug: true);
   // Necesario para que una encuesta se abra sola al llegar su evento disparador.
   Survero.surveys.attach(navigatorKey);
-
-  runApp(const MyApp());
 }
 
 class MyApp extends StatelessWidget {
@@ -71,6 +76,13 @@ class HomePage extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           TextButton(onPressed: () => Survero.identify('demo-user'), child: const Text('identify("demo-user")')),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const FunnelQaPage(reinit: initSurvero)),
+            ),
+            child: const Text('Funnel QA →'),
+          ),
         ],
       ),
     );
