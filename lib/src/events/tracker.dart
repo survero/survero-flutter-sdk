@@ -148,13 +148,20 @@ class Tracker {
   }
 
   /// Device → user alias (does not rewrite events). Subsequent events carry the user_id.
-  Future<void> identify(String userId) async {
+  /// [awaitSend] false: the user is set locally right away and the alias is sent in the background (used by init, so
+  /// a slow network never holds the app's startup).
+  Future<void> identify(String userId, {bool awaitSend = true}) async {
     try {
       final id = userId.trim();
       if (id.isEmpty || id.length > 128) return;
       if (identity.userId == id) return;
       await identity.setUserId(id);
-      await _sendOrKeep({'op': 'identify', 'device_id': identity.deviceId, 'user_id': id});
+      final send = _sendOrKeep({'op': 'identify', 'device_id': identity.deviceId, 'user_id': id});
+      if (awaitSend) {
+        await send;
+      } else {
+        unawaited(send.catchError((Object e) => debugPrint('Survero: identify failed: $e')));
+      }
     } catch (e) {
       debugPrint('Survero: identify failed: $e');
     }
