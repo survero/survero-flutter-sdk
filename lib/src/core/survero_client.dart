@@ -37,13 +37,17 @@ class SurveroClient {
   static const maxQueuedResponses = 100;
   static const maxQueuedAge = Duration(days: 7);
 
+  /// Default limit for every request (PROD-037): past it, the call is treated as "no network" (queued and retried).
+  static const defaultTimeout = Duration(seconds: 10);
+
   SurveroClient({
     required this.apiKey,
     this.baseUrl = 'https://api.survero.com/api/v1',
     http.Client? httpClient,
     this.configTtl = const Duration(hours: 1),
     DateTime Function()? now,
-  })  : _httpClient = httpClient ?? http.Client(),
+    Duration timeout = defaultTimeout,
+  })  : _httpClient = _TimeoutClient(httpClient ?? http.Client(), timeout),
         _now = now ?? DateTime.now;
 
   Map<String, String> get _headers => {
@@ -352,4 +356,19 @@ class SurveroException implements Exception {
 
   @override
   String toString() => 'SurveroException: $message';
+}
+
+
+/// Puts a time limit on every request: with a bad network the SDK gives up and retries later instead of hanging.
+class _TimeoutClient extends http.BaseClient {
+  _TimeoutClient(this._inner, this._timeout);
+
+  final http.Client _inner;
+  final Duration _timeout;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _inner.send(request).timeout(_timeout);
+
+  @override
+  void close() => _inner.close();
 }

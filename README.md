@@ -40,6 +40,9 @@ prints a warning.
 | `flushInterval` | 15 s | Events are batched; `await Survero.flush()` sends them now (useful in tests). |
 | `baseUrl` | Survero cloud | Self-hosting or a staging API (`…/api/v1`). |
 
+`init` never waits for the network (every request has a 10 s limit and is retried later), so awaiting it does not
+hold your startup. Calls made before `init` finishes are kept (up to 100) and run when it is done.
+
 Reserved prop keys are dropped with a warning (they are columns): `platform`, `app_version`, `sdk_version`,
 `country`, `country_ip`, `locale`, `user_id`, `device_id`, `session_id`, `source`, `environment`, `event_id`,
 `event_name`, `client_ts`, `server_ts`, `project_id`, `identity`.

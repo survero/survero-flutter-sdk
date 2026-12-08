@@ -1,3 +1,12 @@
+## 0.5.1
+
+* Surveys: the switch (`Survero.surveys.enabled(false)`) and opt-out are checked again right before the sheet is
+  shown, so a paywall or an ad opened while the server answered is never covered (reason `disabled`).
+* Network: every request has a 10 s limit; past it, it is treated as offline (queued and retried). `init(userId:)`
+  no longer waits for the network: a bad connection never holds the app's startup.
+* Calls made before `init` finishes (`track`, `identify`, `setTraits`…) are kept (up to 100) and run in order when it
+  is done, instead of being dropped.
+
 ## 0.5.0
 
 * Web → app: `setInstallReferrer` passes `survero_web_id` (Play links built with the web SDK's `storeUrl`), and

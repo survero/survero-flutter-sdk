@@ -37,13 +37,18 @@ class FakeApi {
   final calls = <String, List<http.Request>>{};
   Map<String, dynamic> eligible = {'survey': surveyJson, 'reason': 'shown', 'evaluated': []};
   bool offline = false;
+  /// Runs while the server "thinks" (the app may change things meanwhile).
+  Future<void> Function()? whileEligible;
 
   late final client = MockClient((request) async {
     if (offline) throw http.ClientException('offline');
     final path = request.url.path.replaceFirst('/api/v1', '');
     calls.putIfAbsent(path, () => []).add(request);
     if (path == '/sdk/surveys/triggers') return http.Response(jsonEncode({'triggers': ['story_completed']}), 200);
-    if (path == '/sdk/surveys/eligible') return http.Response(jsonEncode(eligible), 200);
+    if (path == '/sdk/surveys/eligible') {
+      await whileEligible?.call();
+      return http.Response(jsonEncode(eligible), 200);
+    }
     return http.Response('{}', path.endsWith('/response') ? 201 : 200);
   });
 
@@ -125,6 +130,28 @@ void main() {
     await surveys.show('sean-ellis');
     await tracker.flush();
     expect(api.named(r'$survey_gate_evaluated').last['props']['reason'], 'answered');
+  });
+
+  testWidgets('PROD-036: la app apaga las encuestas mientras responde el servidor → no se pinta (disabled)', (tester) async {
+    await setup(tester);
+    api.whileEligible = () async => surveys.enabled(false);
+    final outcome = await surveys.show('sean-ellis');
+    await tester.pumpAndSettle();
+    expect(outcome, isNull);
+    expect(find.text('¿Cómo te sentirías?'), findsNothing);
+    await tracker.flush();
+    expect(api.named(r'$survey_gate_evaluated').single['props']['reason'], 'disabled');
+    expect(api.calls['/sdk/surveys/11111111-1111-4111-8111-111111111111/exposure'], isNull);
+
+    // Encendidas otra vez: no quedó ningún cap consumido.
+    api.whileEligible = null;
+    surveys.enabled(true);
+    final shown = surveys.show('sean-ellis');
+    await tester.pumpAndSettle();
+    expect(find.text('¿Cómo te sentirías?'), findsOneWidget);
+    await tester.tap(find.text('Nada'));
+    await tester.pumpAndSettle();
+    expect(await shown, isA<SurveyAnswered>());
   });
 
   testWidgets('descartar dos veces → dismissed_max local', (tester) async {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import '../models/models.dart';
 import '../ui/star_rating_modal.dart';
 import '../utils/device_info_collector.dart';
@@ -34,7 +35,13 @@ class Survero {
   static Tracker? _tracker;
   static _LifecycleObserver? _observer;
   static String? _appVersion;
-  static const String sdkVersion = '0.5.0';
+  static const String sdkVersion = '0.5.1';
+
+  /// Llamadas hechas antes de que init termine (PROD-038): se ejecutan en orden al terminar. Tope 100, como el SDK web.
+  static final List<Future<void> Function(Tracker)> _early = [];
+  static bool _ready = false;
+  static bool _earlyWarned = false;
+  static const _maxEarly = 100;
 
   /// Surveys v2: `Survero.surveys.show('sean-ellis')`, automatic triggering by event, theme and custom renderer.
   static final SurveroSurveys surveys = SurveroSurveys.internal();
@@ -42,6 +49,10 @@ class Survero {
   Survero._();
 
   static bool get isInitialized => _client != null;
+
+  /// Tests only: the HTTP client [init] uses.
+  @visibleForTesting
+  static http.Client? debugHttpClient;
 
   /// Initializes the SDK. Call it once at startup.
   ///
@@ -72,7 +83,7 @@ class Survero {
       );
     }
     dispose();
-    final client = SurveroClient(apiKey: apiKey, baseUrl: baseUrl ?? 'https://api.survero.com/api/v1');
+    final client = SurveroClient(apiKey: apiKey, baseUrl: baseUrl ?? 'https://api.survero.com/api/v1', httpClient: debugHttpClient);
     _client = client;
     _appVersion = appVersion;
 
@@ -106,9 +117,12 @@ class Survero {
         if (config != null) await tracker.settings.saveServerConfig(config);
       }));
       surveys.bind(tracker: tracker, client: client, context: tracker.context);
-      if (userId != null) await tracker.identify(userId);
+      // PROD-037: el usuario queda puesto ya, pero el envío del identify no se espera (sin red, init no se cuelga).
+      if (userId != null) await tracker.identify(userId, awaitSend: false);
       _observer = _LifecycleObserver(tracker);
       WidgetsBinding.instance.addObserver(_observer!);
+      await _replayEarly(tracker);
+      _ready = true;
       unawaited(tracker.flush());
     } catch (e) {
       debugPrint('Survero: event tracking unavailable: $e');
@@ -118,21 +132,49 @@ class Survero {
     unawaited(client.flushOfflineQueue().catchError((Object e) => debugPrint('Survero: $e')));
   }
 
-  /// Records an event. Name in snake_case (≤ 40). Booleans are sent as 0/1.
-  static Future<void> track(String name, [Map<String, Object?>? props]) async =>
-      _tracker?.track(name, props);
+  /// Runs now, or (before init finishes) keeps the call and runs it in order when init is done.
+  static Future<void> _with(Future<void> Function(Tracker t) fn) async {
+    final t = _tracker;
+    if (t != null && _ready) return fn(t);
+    if (_early.length >= _maxEarly) {
+      if (!_earlyWarned) {
+        _earlyWarned = true;
+        debugPrint('Survero: more than $_maxEarly calls before init finished; dropping the rest. Call Survero.init() at startup.');
+      }
+      return;
+    }
+    _early.add(fn);
+  }
+
+  static Future<void> _replayEarly(Tracker tracker) async {
+    while (_early.isNotEmpty) {
+      final batch = List.of(_early);
+      _early.clear();
+      for (final fn in batch) {
+        try {
+          await fn(tracker);
+        } catch (e) {
+          debugPrint('Survero: $e');
+        }
+      }
+    }
+  }
+
+  /// Records an event. Name in snake_case (≤ 40). Booleans are sent as 0/1. Calls made before [init] finishes are
+  /// kept (up to 100) and sent when it is done.
+  static Future<void> track(String name, [Map<String, Object?>? props]) => _with((t) => t.track(name, props));
 
   /// Records a screen view (`$screen` event with `name`).
-  static Future<void> screen(String name, [Map<String, Object?>? props]) async => _tracker?.screen(name, props);
+  static Future<void> screen(String name, [Map<String, Object?>? props]) => _with((t) => t.screen(name, props));
 
   /// Links this device to an app user. It does not rewrite history: Survero resolves identity
   /// at read time, so what happened before login is attributed to the user.
-  static Future<void> identify(String userId) async => _tracker?.identify(userId);
+  static Future<void> identify(String userId) => _with((t) => t.identify(userId));
 
   /// The app's language when it is not the system one (an in-app language picker). Events and surveys use it from
   /// now on and it is remembered across launches. `null` goes back to the system language.
-  static Future<void> setLocale(String? locale) async =>
-      _tracker?.setLocale(locale, systemLocale: DeviceInfoCollector.systemLocale());
+  static Future<void> setLocale(String? locale) =>
+      _with((t) => t.setLocale(locale, systemLocale: DeviceInfoCollector.systemLocale()));
 
   /// The language Survero is using now (the app's, or the system one).
   static String? get locale => _tracker?.context.locale;
@@ -140,9 +182,9 @@ class Survero {
   /// The user said no to analytics: nothing more is recorded or sent from this device and surveys are not shown,
   /// until [optIn]. Remembered across launches. To delete what was already sent, use
   /// `DELETE /v1/people/{user_id}` from your server.
-  static Future<void> optOut() async => _tracker?.optOut();
+  static Future<void> optOut() => _with((t) => t.optOut());
 
-  static Future<void> optIn() async => _tracker?.optIn();
+  static Future<void> optIn() => _with((t) => t.optIn());
 
   static bool get isOptedOut => _tracker?.optedOut ?? false;
 
@@ -154,14 +196,14 @@ class Survero {
       debugPrint('Survero: ignored exposure: experiment must be lowercase (a-z, 0-9, _ or -), arm 1–64 chars');
       return;
     }
-    await _tracker?.trackOnce('exposure:$experiment:$arm', r'$experiment_exposure', {'experiment': experiment, 'arm': arm});
+    await _with((t) => t.trackOnce('exposure:$experiment:$arm', r'$experiment_exposure', {'experiment': experiment, 'arm': arm}));
   }
 
   /// This device is the team's, QA's or a store robot's: it leaves every metric (also past data).
   /// [reason]: `internal`, `test` or `bot`.
   static Future<void> markInternal({String reason = 'internal'}) async {
     const reasons = {'internal', 'test', 'bot'};
-    await _tracker?.trackOnce('internal', r'$internal_device', {'reason': reasons.contains(reason) ? reason : 'internal'});
+    await _with((t) => t.trackOnce('internal', r'$internal_device', {'reason': reasons.contains(reason) ? reason : 'internal'}));
   }
 
   /// Android: the Play Store install referrer (the links' `utm_source`, `utm_medium` and `referral_code`). The first
@@ -172,7 +214,7 @@ class Survero {
   static Future<void> setInstallReferrer(String referrer) async {
     final props = parseInstallReferrer(referrer);
     if (props.isEmpty) return;
-    await _tracker?.trackOnce('install_referrer', r'$install_referrer', props);
+    await _with((t) => t.trackOnce('install_referrer', r'$install_referrer', props));
   }
 
   /// The person came from your website: [webId] is the browser's anonymous id (`Survero.anonymousId()` /
@@ -185,24 +227,22 @@ class Survero {
       debugPrint('Survero: linkWebVisitor needs the web SDK anonymous id (a UUID); ignored "$webId"');
       return;
     }
-    final t = _tracker;
-    if (t == null) return;
-    await t.sendOrKeep({'op': 'alias', 'device_id': t.identity.deviceId, 'alias_device_id': id});
+    await _with((t) => t.sendOrKeep({'op': 'alias', 'device_id': t.identity.deviceId, 'alias_device_id': id}));
   }
 
   /// Logout: subsequent events are anonymous again.
-  static Future<void> reset() async => _tracker?.reset();
+  static Future<void> reset() => _with((t) => t.reset());
 
   /// User traits (or device traits, if there is no identify yet). `null` deletes the key.
-  static Future<void> setTraits(Map<String, Object?> traits) async => _tracker?.setTraits(traits);
+  static Future<void> setTraits(Map<String, Object?> traits) => _with((t) => t.setTraits(traits));
 
   static Future<void> setTrait(String key, Object? value) => setTraits({key: value});
 
   /// Sends pending data now (this also happens on its own every 15 s, at 20 events and when going to background).
-  static Future<void> flush() async => _tracker?.flush();
+  static Future<void> flush() => _with((t) => t.flush());
 
   /// Forwards every event to another tool (e.g. Firebase Analytics).
-  static void addSink(SurveroEventListener sink) => _tracker?.addSink(sink);
+  static void addSink(SurveroEventListener sink) => _with((t) async => t.addSink(sink));
 
   static void removeSink(SurveroEventListener sink) => _tracker?.removeSink(sink);
 
@@ -278,6 +318,7 @@ class Survero {
     surveys.unbind();
     _tracker?.dispose();
     _tracker = null;
+    _ready = false;
     _client?.dispose();
     _client = null;
   }

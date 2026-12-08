@@ -140,6 +140,10 @@ class SurveroSurveys {
       if (blocked != null) return await _skip(gate, blocked);
 
       if (!buildContext.mounted) return await _skip(gate, 'no_context');
+      // PROD-036: mientras se esperaba al servidor la app pudo apagar las encuestas (paywall, anuncio) o el usuario
+      // pudo darse de baja: se vuelve a mirar justo antes de pintar.
+      if (!_enabled) return await _skip(gate, 'disabled');
+      if (tracker.optedOut) return await _skip(gate, 'opted_out');
 
       await gate('shown');
       if (!buildContext.mounted) return null;
